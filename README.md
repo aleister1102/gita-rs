@@ -10,6 +10,7 @@ Rust reimplementation of [nosarthur/gita](https://github.com/nosarthur/gita): ma
 - Bookkeeping: `add` (`-r`, `-a`), `rm`, `rename`, `ls`, `clear`, `group`, `context`, `info`, `color`, `flags`, `workspace`
 - Delegated commands from `cmds.json` (fetch, pull, `st`, …) with **tokio** async when multiple repos
 - `gita super` / `gita shell` passthrough
+- Shell completion for commands, flags, and repo, group, and workspace names (`gita completions <shell>`)
 - Config: `$GITA_PROJECT_HOME/gita`, `$XDG_CONFIG_HOME/gita`, or `~/.config/gita`
 
 ## Install
@@ -70,16 +71,32 @@ The active workspace is recorded in `~/.config/gita/workspace`.
 
 ## Shell completions
 
-```bash
-# bash
-gita completions bash > ~/.local/share/bash-completion/completions/gita
+`gita completions <shell>` prints a short script that registers gita's completer with `bash`, `elvish`, `fish`, `powershell`, or `zsh`. The shell then asks the `gita` binary for candidates on each Tab press, so completion always matches your current config. It covers:
 
-# zsh
-gita completions zsh > ~/.local/share/zsh/site-functions/_gita
-# then add to .zshrc if needed: fpath=(~/.local/share/zsh/site-functions $fpath)
+- built-in commands and their flags
+- delegated commands, including the ones in your `cmds.json`
+- repo, group, and workspace names from the active workspace
+
+Load the script when the shell starts, so that it also matches the installed `gita` after an upgrade:
+
+```fish
+# fish loads this file the first time you complete `gita`
+echo 'gita completions fish | source' > ~/.config/fish/completions/gita.fish
 ```
 
-Regenerate after upgrading `gita` if CLI flags change.
+```bash
+# bash
+echo 'source <(gita completions bash)' >> ~/.bashrc
+
+# zsh: add after the line that runs compinit
+echo 'source <(gita completions zsh)' >> ~/.zshrc
+```
+
+```powershell
+echo 'gita completions powershell | Out-String | Invoke-Expression' >> $PROFILE
+```
+
+For elvish, add `eval (gita completions elvish | slurp)` to `rc.elv`.
 
 ## Benchmark
 

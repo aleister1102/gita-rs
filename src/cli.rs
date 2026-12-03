@@ -3,9 +3,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{bail, Context, Result};
-use clap::{CommandFactory, Parser, Subcommand};
+use clap::builder::PossibleValuesParser;
+use clap::{Parser, Subcommand, ValueHint};
+use clap_complete::engine::ArgValueCandidates;
 use walkdir::WalkDir;
 
+use crate::completion;
 use crate::config::{
     self, create_workspace, current_workspace, delete_repo_from_groups, load_groups, load_repos,
     make_repo_name, remove_workspace, rename_workspace, set_workspace, write_groups, write_repos,
@@ -34,12 +37,13 @@ pub struct Cli {
 pub enum Commands {
     #[command(about = "add repo(s)")]
     Add {
+        #[arg(value_hint = ValueHint::DirPath)]
         paths: Vec<String>,
         #[arg(short = 'n', long = "dry-run")]
         dry_run: bool,
-        #[arg(short = 'g', long = "group")]
+        #[arg(short = 'g', long = "group", add = ArgValueCandidates::new(completion::groups))]
         group: Option<String>,
-        #[arg(long = "group-path")]
+        #[arg(long = "group-path", value_hint = ValueHint::DirPath)]
         gpath: Option<String>,
         #[arg(short = 's', long = "skip-submodule")]
         skip_submodule: bool,
@@ -51,11 +55,19 @@ pub enum Commands {
         bare: bool,
     },
     #[command(about = "remove repo(s)")]
-    Rm { repo: Vec<String> },
+    Rm {
+        #[arg(add = ArgValueCandidates::new(completion::repos))]
+        repo: Vec<String>,
+    },
     #[command(about = "rename a repo")]
-    Rename { repo: String, new_name: String },
+    Rename {
+        #[arg(add = ArgValueCandidates::new(completion::repos))]
+        repo: String,
+        new_name: String,
+    },
     #[command(about = "display summary of all repos")]
     Ll {
+        #[arg(add = ArgValueCandidates::new(completion::groups))]
         group: Option<String>,
         #[arg(short = 'C', long = "no-colors")]
         no_colors: bool,
@@ -72,14 +84,20 @@ pub enum Commands {
         full_status: bool,
     },
     #[command(about = "show repo(s) or repo path")]
-    Ls { repo: Option<String> },
+    Ls {
+        #[arg(add = ArgValueCandidates::new(completion::repos))]
+        repo: Option<String>,
+    },
     #[command(about = "group repos")]
     Group {
         #[command(subcommand)]
         cmd: Option<GroupCommands>,
     },
     #[command(about = "set context")]
-    Context { choice: Option<String> },
+    Context {
+        #[arg(add = ArgValueCandidates::new(completion::contexts))]
+        choice: Option<String>,
+    },
     #[command(about = "information setting")]
     Info {
         #[command(subcommand)]
@@ -97,40 +115,49 @@ pub enum Commands {
     },
     #[command(about = "print repo info for gita clone")]
     Freeze {
-        #[arg(short = 'g', long = "group")]
+        #[arg(short = 'g', long = "group", add = ArgValueCandidates::new(completion::groups))]
         group: Option<String>,
     },
     #[command(about = "clone repos")]
     Clone {
+        #[arg(value_hint = ValueHint::FilePath)]
         clonee: String,
-        #[arg(short = 'C', long = "directory")]
+        #[arg(short = 'C', long = "directory", value_hint = ValueHint::DirPath)]
         directory: Option<String>,
         #[arg(short = 'p', long = "preserve-path")]
         preserve_path: bool,
         #[arg(short = 'n', long = "dry-run")]
         dry_run: bool,
-        #[arg(short = 'g', long = "group")]
+        #[arg(short = 'g', long = "group", add = ArgValueCandidates::new(completion::groups))]
         group: Option<String>,
         #[arg(short = 'f', long = "from-file")]
         from_file: bool,
     },
     #[command(about = "removes all groups and repositories")]
     Clear,
-    #[command(about = "generate shell completions", hide = true)]
+    #[command(about = "print the shell completion script")]
     Completions {
-        #[arg(value_enum)]
-        shell: clap_complete::Shell,
+        #[arg(value_parser = PossibleValuesParser::new(completion::shell_names()))]
+        shell: String,
     },
     #[command(about = "run any git command")]
     Super {
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        #[arg(
+            trailing_var_arg = true,
+            allow_hyphen_values = true,
+            add = ArgValueCandidates::new(completion::repos_and_groups)
+        )]
         man: Vec<String>,
         #[arg(short = 'q', long = "quote-mode")]
         quote_mode: bool,
     },
     #[command(about = "run any shell command")]
     Shell {
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        #[arg(
+            trailing_var_arg = true,
+            allow_hyphen_values = true,
+            add = ArgValueCandidates::new(completion::repos_and_groups)
+        )]
         man: Vec<String>,
         #[arg(short = 'q', long = "quote-mode")]
         quote_mode: bool,
@@ -140,10 +167,14 @@ pub enum Commands {
         #[command(subcommand)]
         cmd: Option<WorkspaceCommands>,
     },
-    #[command(about = "delegated git command", name = "delegate")]
+    #[command(about = "delegated git command", name = "delegate", hide = true)]
     Delegate {
+        #[arg(add = ArgValueCandidates::new(completion::delegated_cmds))]
         name: String,
-        #[arg(trailing_var_arg = true)]
+        #[arg(
+            trailing_var_arg = true,
+            add = ArgValueCandidates::new(completion::repos_and_groups)
+        )]
         repo: Vec<String>,
     },
 }
@@ -151,27 +182,39 @@ pub enum Commands {
 #[derive(Subcommand)]
 pub enum GroupCommands {
     #[command(about = "List all groups with repos")]
-    Ll { to_show: Option<String> },
+    Ll {
+        #[arg(add = ArgValueCandidates::new(completion::groups))]
+        to_show: Option<String>,
+    },
     #[command(about = "List all group names")]
     Ls,
     #[command(about = "Add repo(s) to a group")]
     Add {
+        #[arg(add = ArgValueCandidates::new(completion::repos))]
         to_group: Vec<String>,
-        #[arg(short = 'n', long = "name")]
+        #[arg(short = 'n', long = "name", add = ArgValueCandidates::new(completion::groups))]
         gname: String,
-        #[arg(short = 'p', long = "path")]
+        #[arg(short = 'p', long = "path", value_hint = ValueHint::DirPath)]
         gpath: Option<String>,
     },
     #[command(about = "remove repo(s) from a group")]
     Rmrepo {
+        #[arg(add = ArgValueCandidates::new(completion::repos))]
         to_rm: Vec<String>,
-        #[arg(short = 'n', long = "name")]
+        #[arg(short = 'n', long = "name", add = ArgValueCandidates::new(completion::groups))]
         gname: String,
     },
     #[command(about = "Change group name")]
-    Rename { gname: String, new_name: String },
+    Rename {
+        #[arg(add = ArgValueCandidates::new(completion::groups))]
+        gname: String,
+        new_name: String,
+    },
     #[command(about = "Remove group(s)")]
-    Rm { to_ungroup: Vec<String> },
+    Rm {
+        #[arg(add = ArgValueCandidates::new(completion::groups))]
+        to_ungroup: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -179,9 +222,15 @@ pub enum InfoCommands {
     #[command(about = "show used and unused information items")]
     Ll,
     #[command(about = "Enable information item")]
-    Add { info_item: String },
+    Add {
+        #[arg(add = ArgValueCandidates::new(completion::unused_info_items))]
+        info_item: String,
+    },
     #[command(about = "Disable information item")]
-    Rm { info_item: String },
+    Rm {
+        #[arg(add = ArgValueCandidates::new(completion::used_info_items))]
+        info_item: String,
+    },
     #[command(about = "Set default column widths")]
     SetLength,
 }
@@ -193,7 +242,12 @@ pub enum ColorCommands {
     #[command(about = "reset color scheme")]
     Reset,
     #[command(about = "Set color for situation")]
-    Set { situation: String, color: String },
+    Set {
+        #[arg(add = ArgValueCandidates::new(completion::situations))]
+        situation: String,
+        #[arg(add = ArgValueCandidates::new(completion::colors))]
+        color: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -202,6 +256,7 @@ pub enum FlagsCommands {
     Ll,
     #[command(about = "Set flags for repo")]
     Set {
+        #[arg(add = ArgValueCandidates::new(completion::repos))]
         repo: String,
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         flags: Vec<String>,
@@ -221,11 +276,21 @@ pub enum WorkspaceCommands {
         from_current: bool,
     },
     #[command(about = "Remove a workspace")]
-    Rm { name: String },
+    Rm {
+        #[arg(add = ArgValueCandidates::new(completion::workspaces))]
+        name: String,
+    },
     #[command(about = "Switch to a workspace")]
-    Use { name: String },
+    Use {
+        #[arg(add = ArgValueCandidates::new(completion::usable_workspaces))]
+        name: String,
+    },
     #[command(about = "Rename a workspace")]
-    Rename { old: String, new: String },
+    Rename {
+        #[arg(add = ArgValueCandidates::new(completion::workspaces))]
+        old: String,
+        new: String,
+    },
 }
 
 pub fn run_with_delegate(argv: &[String], cmds: &HashMap<String, CmdDef>) -> Result<()> {
@@ -308,9 +373,7 @@ pub fn execute(cli: Cli, cmds: &HashMap<String, CmdDef>) -> Result<()> {
         ),
         Some(Commands::Clear) => cmd_clear(),
         Some(Commands::Completions { shell }) => {
-            let mut cmd = Cli::command();
-            clap_complete::generate(shell, &mut cmd, "gita", &mut std::io::stdout());
-            Ok(())
+            completion::write_registration(&shell, &mut std::io::stdout())
         }
         Some(Commands::Super { man, quote_mode }) => cmd_super(man, quote_mode, cmds),
         Some(Commands::Shell { man, quote_mode }) => cmd_shell(man, quote_mode),
@@ -333,7 +396,7 @@ fn print_help(cmds: &HashMap<String, CmdDef>) {
     println!("gita {}", crate::VERSION);
     println!("sub-commands:");
     println!("  ll, ls, add, rm, rename, clear, group, context, info, color, flags");
-    println!("  workspace, super, shell");
+    println!("  workspace, super, shell, completions");
     for (name, def) in cmds {
         println!("  {name}: {}", def.help);
     }
