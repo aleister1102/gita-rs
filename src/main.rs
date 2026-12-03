@@ -1,6 +1,7 @@
 use anyhow::Result;
 
 fn main() -> Result<()> {
+    gita::completion::handle_request();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmds = gita::delegate::load_cmds()?;
     if args.is_empty() {
